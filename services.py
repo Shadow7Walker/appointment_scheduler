@@ -22,7 +22,7 @@ def get_client() -> genai.Client:
 
 class AppointmentSchedulerService:
     def __init__(self):
-        self.model_name = "gemini-2.5-pro"
+        self.model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-pro")
     
     def step1_extract_text(self, input_data: Union[str, Image.Image]) -> OCRExtractionResponse:
         client = get_client()
@@ -97,7 +97,7 @@ class AppointmentSchedulerService:
                 "step1_ocr": ocr_result.model_dump(),
                 "step2_entities": entity_result.model_dump(),
                 "step3_normalization": norm_result.model_dump(),
-                "final_output": final_res.model_dump()
+                "final_output": final_res.model_dump(exclude_none=True)
             }
             
         # Step 4: Final Appointment JSON
@@ -124,5 +124,5 @@ class AppointmentSchedulerService:
             "step1_ocr": ocr_result.model_dump(),
             "step2_entities": entity_result.model_dump(),
             "step3_normalization": norm_result.model_dump(),
-            "final_output": final_res.model_dump()
+            "final_output": final_res.model_dump(exclude_none=True)
         }
