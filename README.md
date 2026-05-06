@@ -14,9 +14,10 @@ The service uses a sequential pipeline with FastAPI as the backend framework and
 ## Setup Instructions
 
 1.  **Prerequisites**: [uv](https://github.com/astral-sh/uv) must be installed.
-2.  **Environment Variables**: Create a `.env` file in the same directory and add your Google Gemini API key:
+2.  **Environment Variables**: Create a `.env` file in the same directory and add your Google Gemini API key and set the required model:
     ```env
     GEMINI_API_KEY=your_gemini_api_key_here
+    GEMINI_MODEL=gemini-2.5-flash
     ```
 3.  **Run the Server**:
     ```bash
