@@ -9,8 +9,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import schedule_router, system_router
+from app.api.routes import WEB_DIR, schedule_router, system_router
 from app.config import Settings, get_settings
 from app.exceptions import AppointmentSchedulerError
 from app.services import AppointmentSchedulerService
@@ -43,8 +44,8 @@ def create_app(
 
         browser_timer: threading.Timer | None = None
         if resolved_settings.auto_open_browser:
-            docs_url = "http://127.0.0.1:8000/docs"
-            browser_timer = threading.Timer(1.5, lambda: webbrowser.open(docs_url))
+            ui_url = "http://127.0.0.1:8000/ui"
+            browser_timer = threading.Timer(1.5, lambda: webbrowser.open(ui_url))
             browser_timer.daemon = True
             browser_timer.start()
 
@@ -110,6 +111,7 @@ def create_app(
             content={"detail": exc.detail},
         )
 
+    application.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     application.include_router(system_router)
     application.include_router(schedule_router)
     return application

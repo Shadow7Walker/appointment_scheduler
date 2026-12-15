@@ -1,6 +1,8 @@
 import io
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
 
 from app.api.dependencies import get_app_settings, get_scheduler_service
@@ -21,6 +23,8 @@ ALLOWED_IMAGE_MIME_TYPES: frozenset[str] = frozenset(
     }
 )
 
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
 system_router = APIRouter(tags=["System"])
 schedule_router = APIRouter(prefix="/api/v1/schedule", tags=["Scheduling"])
 
@@ -30,9 +34,14 @@ async def read_root() -> dict[str, str]:
     return {
         "message": (
             "Welcome to the AI-Powered Appointment Scheduler API. "
-            "Visit /docs for Swagger UI or /health for service status."
+            "Visit /ui for the Web GUI, /docs for Swagger UI, or /health for service status."
         )
     }
+
+
+@system_router.get("/ui", include_in_schema=False)
+async def serve_web_ui() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html")
 
 
 @system_router.get(

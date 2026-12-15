@@ -26,7 +26,11 @@ appointment_scheduler/
 ├── app/
 │   ├── api/
 │   │   ├── dependencies.py   # FastAPI dependency providers
-│   │   └── routes.py         # System (/health, /) and v1 scheduling endpoints
+│   │   └── routes.py         # System (/, /ui, /health) and v1 scheduling endpoints
+│   ├── web/
+│   │   ├── index.html        # Built-in Web GUI markup
+│   │   ├── styles.css        # Responsive light/dark UI styles
+│   │   └── app.js            # Interactive API client & pipeline inspector
 │   ├── config.py             # Typed pydantic-settings configuration
 │   ├── exceptions.py         # Domain exceptions mapped to HTTP status codes
 │   ├── models.py             # Pydantic v2 request/response schemas
@@ -54,7 +58,7 @@ appointment_scheduler/
    | `DEFAULT_TIMEZONE` | `Asia/Kolkata` | Default IANA timezone for normalization |
    | `MIN_CONFIDENCE_THRESHOLD` | `0.5` | Minimum stage confidence (`0.0`–`1.0`) before requesting clarification |
    | `MAX_IMAGE_SIZE_MB` | `10` | Maximum allowed upload size for image requests |
-   | `AUTO_OPEN_BROWSER` | `false` | Open Swagger UI automatically on startup when `true` |
+   | `AUTO_OPEN_BROWSER` | `false` | Open Web GUI (`/ui`) automatically on startup when `true` |
    | `CORS_ORIGINS` | `*` | Comma-separated list of allowed CORS origins |
    | `LOG_LEVEL` | `INFO` | Application logging level |
 
@@ -62,9 +66,9 @@ appointment_scheduler/
    ```bash
    uv run uvicorn main:app --reload
    ```
-   - API base URL: `http://127.0.0.1:8000`
-   - Swagger UI: `http://127.0.0.1:8000/docs`
-   - Health check: `http://127.0.0.1:8000/health`
+   - **Web GUI:** `http://127.0.0.1:8000/ui`
+   - **Swagger UI:** `http://127.0.0.1:8000/docs`
+   - **Health check:** `http://127.0.0.1:8000/health`
 
 ## API Endpoints & Examples
 

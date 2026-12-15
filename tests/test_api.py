@@ -24,6 +24,23 @@ def test_root_and_health_endpoints(test_settings: Settings) -> None:
         assert payload["model"] == "gemini-2.5-flash"
 
 
+def test_web_ui_and_static_assets(test_settings: Settings) -> None:
+    app = create_app(settings=test_settings)
+    with TestClient(app) as client:
+        ui_res = client.get("/ui")
+        assert ui_res.status_code == 200
+        assert "text/html" in ui_res.headers["content-type"]
+        assert "Appointment Scheduler" in ui_res.text
+
+        css_res = client.get("/static/styles.css")
+        assert css_res.status_code == 200
+        assert "text/css" in css_res.headers["content-type"]
+
+        js_res = client.get("/static/app.js")
+        assert js_res.status_code == 200
+        assert "javascript" in js_res.headers["content-type"]
+
+
 def test_health_degraded_without_api_key() -> None:
     settings = Settings(GEMINI_API_KEY=None, AUTO_OPEN_BROWSER=False, _env_file=None)
     app = create_app(settings=settings)

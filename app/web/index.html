@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Appointment Scheduler Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">📅</div>
+        <div>
+          <h1>Appointment Scheduler</h1>
+          <p class="subtitle">Parse natural language or scanned notes into structured bookings</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="health-pill" class="health-pill health-loading" title="Backend service status">
+          <span class="dot"></span>
+          <span id="health-text">Checking server…</span>
+        </div>
+        <button id="theme-toggle" class="btn-ghost" type="button" aria-label="Toggle color theme" title="Toggle theme">
+          <span id="theme-icon">🌓</span>
+        </button>
+        <a href="/docs" class="btn-ghost" target="_blank" rel="noopener noreferrer">API Docs ↗</a>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Left Column: Input Form -->
+      <section class="card input-card" aria-label="Appointment input">
+        <div class="tabs" role="tablist" aria-label="Input mode">
+          <button
+            id="tab-text"
+            class="tab active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-text"
+          >
+            Text Request
+          </button>
+          <button
+            id="tab-image"
+            class="tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-image"
+          >
+            Image Upload
+          </button>
+        </div>
+
+        <form id="schedule-form" novalidate>
+          <!-- Text Tab -->
+          <div id="panel-text" class="tab-panel" role="tabpanel" aria-labelledby="tab-text">
+            <label class="field-label" for="text-input">
+              Appointment request
+              <span id="char-count" class="muted">0 / 2000</span>
+            </label>
+            <textarea
+              id="text-input"
+              name="text"
+              rows="5"
+              maxlength="2000"
+              placeholder="e.g. Book dentist next Friday at 3pm"
+            ></textarea>
+
+            <div class="examples">
+              <span class="examples-label">Try an example:</span>
+              <div class="chip-row">
+                <button type="button" class="chip" data-example="Book dentist next Friday at 3pm">
+                  Dentist next Friday 3pm
+                </button>
+                <button type="button" class="chip" data-example="Schedule cardiologist tomorrow at 10:30 AM">
+                  Cardiologist tomorrow 10:30 AM
+                </button>
+                <button type="button" class="chip" data-example="Book an appointment next Friday">
+                  Ambiguous (triggers guardrail)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Image Tab -->
+          <div id="panel-image" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-image">
+            <label class="field-label" for="file-input">Scanned note or photo</label>
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload appointment image">
+              <input
+                id="file-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff"
+                hidden
+              />
+              <div id="dropzone-placeholder" class="dropzone-placeholder">
+                <div class="dropzone-icon" aria-hidden="true">🖼️</div>
+                <p><strong>Click to browse</strong> or drag &amp; drop an image here</p>
+                <span class="muted">PNG, JPEG, WebP, GIF, BMP, or TIFF</span>
+              </div>
+              <div id="image-preview-wrap" class="image-preview-wrap hidden">
+                <img id="image-preview" alt="Uploaded appointment preview" />
+                <div class="image-meta">
+                  <span id="image-filename" class="truncate"></span>
+                  <button id="clear-image-btn" type="button" class="btn-link">Remove</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Shared Settings -->
+          <div class="field-group">
+            <label class="field-label" for="timezone-select">Timezone</label>
+            <select id="timezone-select" name="timezone">
+              <option value="">Server Default</option>
+              <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+              <option value="UTC">UTC</option>
+              <option value="America/New_York">America/New_York (ET)</option>
+              <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+              <option value="Europe/London">Europe/London (GMT/BST)</option>
+              <option value="Europe/Berlin">Europe/Berlin (CET)</option>
+              <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+              <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+              <option value="Australia/Sydney">Australia/Sydney (AEST)</option>
+            </select>
+          </div>
+
+          <div class="form-actions">
+            <button id="submit-btn" class="btn-primary" type="submit">
+              <span id="submit-spinner" class="spinner hidden" aria-hidden="true"></span>
+              <span id="submit-label">Parse Appointment</span>
+            </button>
+            <span class="shortcut-hint muted">Ctrl + Enter</span>
+          </div>
+        </form>
+
+        <!-- Session History -->
+        <div id="history-section" class="history-section hidden">
+          <div class="section-header">
+            <h2>Recent Requests</h2>
+            <button id="clear-history-btn" type="button" class="btn-link">Clear</button>
+          </div>
+          <ul id="history-list" class="history-list"></ul>
+        </div>
+      </section>
+
+      <!-- Right Column: Output & Pipeline Inspector -->
+      <section class="card output-card" aria-label="Scheduling result">
+        <!-- Empty State -->
+        <div id="empty-state" class="empty-state">
+          <div class="empty-icon" aria-hidden="true">✨</div>
+          <h2>Ready to parse</h2>
+          <p class="muted">
+            Enter a natural language request or upload a note image to extract the department,
+            normalized date, and time.
+          </p>
+        </div>
+
+        <!-- Error State -->
+        <div id="error-banner" class="alert alert-error hidden" role="alert">
+          <strong id="error-title">Request Failed</strong>
+          <p id="error-detail"></p>
+        </div>
+
+        <!-- Result Container -->
+        <div id="result-container" class="result-container hidden">
+          <!-- Final Decision Banner -->
+          <div id="final-card" class="final-card">
+            <div class="final-header">
+              <span id="status-badge" class="badge"></span>
+              <span id="latency-badge" class="muted"></span>
+            </div>
+
+            <!-- Structured Appointment Grid (when status == ok) -->
+            <div id="appointment-grid" class="appointment-grid hidden">
+              <div class="appt-field">
+                <span class="appt-label">Department</span>
+                <strong id="appt-department" class="appt-value"></strong>
+              </div>
+              <div class="appt-field">
+                <span class="appt-label">Date</span>
+                <strong id="appt-date" class="appt-value"></strong>
+              </div>
+              <div class="appt-field">
+                <span class="appt-label">Time</span>
+                <strong id="appt-time" class="appt-value"></strong>
+              </div>
+              <div class="appt-field">
+                <span class="appt-label">Timezone</span>
+                <strong id="appt-tz" class="appt-value"></strong>
+              </div>
+            </div>
+
+            <!-- Clarification Alert (when status == needs_clarification) -->
+            <div id="clarification-box" class="clarification-box hidden">
+              <p id="clarification-message"></p>
+              <div id="missing-fields-row" class="missing-fields-row"></div>
+            </div>
+          </div>
+
+          <!-- Pipeline Breakdown -->
+          <div class="pipeline-section">
+            <h2>Pipeline Breakdown</h2>
+            <div class="steps-grid">
+              <article class="step-card">
+                <div class="step-header">
+                  <h3>1. OCR / Text</h3>
+                  <span id="step1-conf" class="conf-label"></span>
+                </div>
+                <div class="conf-bar"><div id="step1-bar" class="conf-fill"></div></div>
+                <p id="step1-text" class="step-mono"></p>
+              </article>
+
+              <article class="step-card">
+                <div class="step-header">
+                  <h3>2. Entities</h3>
+                  <span id="step2-conf" class="conf-label"></span>
+                </div>
+                <div class="conf-bar"><div id="step2-bar" class="conf-fill"></div></div>
+                <dl class="kv-list">
+                  <div><dt>Department</dt><dd id="step2-dept"></dd></div>
+                  <div><dt>Date phrase</dt><dd id="step2-date"></dd></div>
+                  <div><dt>Time phrase</dt><dd id="step2-time"></dd></div>
+                </dl>
+              </article>
+
+              <article class="step-card">
+                <div class="step-header">
+                  <h3>3. Normalization</h3>
+                  <span id="step3-conf" class="conf-label"></span>
+                </div>
+                <div class="conf-bar"><div id="step3-bar" class="conf-fill"></div></div>
+                <dl class="kv-list">
+                  <div><dt>ISO Date</dt><dd id="step3-date"></dd></div>
+                  <div><dt>24h Time</dt><dd id="step3-time"></dd></div>
+                  <div><dt>Timezone</dt><dd id="step3-tz"></dd></div>
+                </dl>
+              </article>
+            </div>
+          </div>
+
+          <!-- Raw JSON Inspector -->
+          <details class="raw-json-details">
+            <summary>
+              <span>Raw JSON Response</span>
+              <button id="copy-json-btn" type="button" class="btn-link">Copy JSON</button>
+            </summary>
+            <pre id="raw-json" class="raw-json"></pre>
+          </details>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
