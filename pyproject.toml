@@ -1,15 +1,39 @@
 [project]
 name = "appointment-scheduler"
-version = "0.1.0"
-description = "Add your description here"
+version = "1.0.0"
+description = "AI-powered FastAPI backend service that parses natural language and image appointment requests into structured scheduling data using Google Gemini."
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.136.1",
     "google-genai>=1.75.0",
     "pillow>=12.2.0",
     "pydantic>=2.13.3",
+    "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.2",
     "python-multipart>=0.0.27",
+    "tzdata>=2026.6",
     "uvicorn>=0.46.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["B008"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
 ]

@@ -1,75 +1,118 @@
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-from typing import Optional
-import io
-import webbrowser
+import logging
 import threading
+import time
+import uuid
+import webbrowser
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from PIL import Image
-from dotenv import load_dotenv
 
-from services import AppointmentSchedulerService
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-# Load environment variables from .env file
-load_dotenv()
+from app.api.routes import schedule_router, system_router
+from app.config import Settings, get_settings
+from app.exceptions import AppointmentSchedulerError
+from app.services import AppointmentSchedulerService
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Open browser after a slight delay to ensure the server is up
-    url = "http://127.0.0.1:8000/docs"
-    threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    yield
+logger = logging.getLogger(__name__)
 
-app = FastAPI(
-    title="AI-Powered Appointment Scheduler Assistant",
-    description="Backend service that parses natural language or document-based appointment requests and converts them into structured scheduling data.",
-    version="1.0.0",
-    lifespan=lifespan
-)
 
-scheduler_service = AppointmentSchedulerService()
+def _configure_logging(level_name: str) -> None:
+    level = getattr(logging, level_name.upper(), logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    )
 
-class TextRequest(BaseModel):
-    text: str
 
-@app.post("/api/v1/schedule/text", summary="Process a text-based appointment request")
-async def schedule_text(request: TextRequest):
-    """
-    Process a typed natural language appointment request.
-    Example: "Book dentist next Friday at 3pm"
-    """
-    if not request.text.strip():
-        raise HTTPException(status_code=400, detail="Text cannot be empty.")
-    
-    try:
-        result = scheduler_service.process_request(request.text)
-        return JSONResponse(content=result)
-    except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"An error occurred during processing: {str(e)}")
+def create_app(
+    settings: Settings | None = None,
+    scheduler_service: AppointmentSchedulerService | None = None,
+) -> FastAPI:
+    """Build and configure the FastAPI application instance."""
+    resolved_settings = settings or get_settings()
+    _configure_logging(resolved_settings.log_level)
 
-@app.post("/api/v1/schedule/image", summary="Process an image-based appointment request")
-async def schedule_image(file: UploadFile = File(...)):
-    """
-    Process a scanned note or photo of an appointment request.
-    Supported formats: JPEG, PNG
-    """
-    if not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="File provided is not an image.")
-    
-    try:
-        contents = await file.read()
-        image = Image.open(io.BytesIO(contents))
-        
-        result = scheduler_service.process_request(image)
-        return JSONResponse(content=result)
-    except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"An error occurred during processing: {str(e)}")
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        application.state.settings = resolved_settings
+        application.state.scheduler_service = (
+            scheduler_service or AppointmentSchedulerService(settings=resolved_settings)
+        )
 
-@app.get("/", summary="Root Endpoint")
-def read_root():
-    return {"message": "Welcome to the AI-Powered Appointment Scheduler API. Visit /docs for Swagger UI."}
+        browser_timer: threading.Timer | None = None
+        if resolved_settings.auto_open_browser:
+            docs_url = "http://127.0.0.1:8000/docs"
+            browser_timer = threading.Timer(1.5, lambda: webbrowser.open(docs_url))
+            browser_timer.daemon = True
+            browser_timer.start()
+
+        logger.info(
+            "Appointment Scheduler API v%s started (model=%s, tz=%s)",
+            resolved_settings.app_version,
+            resolved_settings.gemini_model,
+            resolved_settings.default_timezone,
+        )
+        try:
+            yield
+        finally:
+            if browser_timer is not None:
+                browser_timer.cancel()
+            # Only close internally managed service instances
+            if scheduler_service is None:
+                application.state.scheduler_service.close()
+            logger.info("Appointment Scheduler API shutdown complete.")
+
+    application = FastAPI(
+        title="AI-Powered Appointment Scheduler Assistant",
+        description=(
+            "Backend service that parses natural language or document-based appointment "
+            "requests and converts them into structured scheduling data using Google Gemini."
+        ),
+        version=resolved_settings.app_version,
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @application.middleware("http")
+    async def request_context_middleware(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
+        logger.info(
+            "[%s] %s %s -> %d (%.1f ms)",
+            request_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
+        return response
+
+    @application.exception_handler(AppointmentSchedulerError)
+    async def domain_exception_handler(
+        _request: Request,
+        exc: AppointmentSchedulerError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+        )
+
+    application.include_router(system_router)
+    application.include_router(schedule_router)
+    return application
+
+
+app = create_app()

@@ -4,7 +4,27 @@ __pycache__/
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
 
 # Virtual environments
-.venv
+.venv/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Test, lint, and coverage caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Workspace scratch & temporary directories
+scratch/
+bin/
+temp/
+dump/
+*.log

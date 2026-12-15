@@ -1,53 +1,99 @@
 # AI-Powered Appointment Scheduler Assistant
 
-This project is a backend service built with FastAPI and Google GenAI (Gemini 2.5 Pro) to parse natural language or document-based appointment requests and convert them into structured scheduling data. It satisfies the requirements for "Problem Statement 1".
+A modular, async FastAPI backend service powered by Google GenAI (Gemini) Structured Outputs that converts natural language text or scanned/photographed appointment requests into validated, structured scheduling data.
 
 ## Architecture
 
-The service uses a sequential pipeline with FastAPI as the backend framework and Google's Gemini LLM with Structured Outputs to parse the request into JSON schemas.
+The service processes requests through an async four-stage pipeline:
 
-1.  **OCR/Text Extraction (`step1_extract_text`)**: Ingests raw text or image files. If it's an image, Gemini Vision handles the OCR. It returns the raw text and a confidence score.
-2.  **Entity Extraction (`step2_extract_entities`)**: Parses the raw text to isolate the date phrase, time phrase, and department.
-3.  **Normalization (`step3_normalize_entities`)**: Converts the extracted phrases into an ISO format date (`YYYY-MM-DD`) and time (`HH:MM`) assuming `Asia/Kolkata` as the timezone.
-4.  **Final Processing & Guardrails**: Evaluates the normalized values. If any essential component (date, time, department) is missing or ambiguous, it triggers a guardrail response (`"needs_clarification"`). Otherwise, it outputs the complete structured appointment JSON.
+1. **OCR / Text Extraction (`step1_extract_text`)**:
+   - Plain text requests are cleaned and passed through directly with confidence `1.0` (avoiding unnecessary LLM round-trips).
+   - Image uploads (JPEG, PNG, WebP, GIF, BMP, TIFF) are validated for MIME type, size limit, and decodability before Gemini Vision OCR extracts the raw text and confidence score.
+2. **Entity Extraction (`step2_extract_entities`)**:
+   - Extracts `date_phrase`, `time_phrase`, and `department` from the raw text using Gemini Structured Outputs.
+   - Short-circuits when OCR returns no readable text.
+3. **Timezone-Aware Normalization (`step3_normalize_entities`)**:
+   - Normalizes date and time phrases into strict ISO `YYYY-MM-DD` and 24-hour `HH:MM` formats anchored to the current date, weekday, and time in the target IANA timezone (default `Asia/Kolkata`, overridable per request).
+   - Post-validates calendar dates and clock times deterministically so invalid LLM outputs degrade safely to clarification rather than failing.
+4. **Department Canonicalization & Guardrails (`evaluate_guardrails`)**:
+   - Maps common clinical aliases (e.g. `dentist` → `Dentistry`, `eye doctor` → `Ophthalmology`, `cardiologist` → `Cardiology`, `ent` → `ENT`).
+   - Checks for missing/invalid fields and low confidence scores across all stages, returning either `"ok"` with the structured `appointment` or `"needs_clarification"` with an actionable message and `missing_fields`.
+
+## Project Structure
+
+```text
+appointment_scheduler/
+├── app/
+│   ├── api/
+│   │   ├── dependencies.py   # FastAPI dependency providers
+│   │   └── routes.py         # System (/health, /) and v1 scheduling endpoints
+│   ├── config.py             # Typed pydantic-settings configuration
+│   ├── exceptions.py         # Domain exceptions mapped to HTTP status codes
+│   ├── models.py             # Pydantic v2 request/response schemas
+│   ├── normalizer.py         # Date/time validation, department aliases, guardrails
+│   ├── prompts.py            # Prompt builders for OCR, extraction, normalization
+│   └── services.py           # Async Gemini client & pipeline orchestration
+├── tests/                    # Unit & API integration test suite
+├── main.py                   # FastAPI app factory, lifespan, middleware, entrypoint
+├── .env.example              # Environment configuration template
+└── pyproject.toml            # Dependencies & pytest/ruff tool config
+```
 
 ## Setup Instructions
 
-1.  **Prerequisites**: [uv](https://github.com/astral-sh/uv) must be installed.
-2.  **Environment Variables**: Create a `.env` file in the same directory and add your Google Gemini API key and set the required model:
-    ```env
-    GEMINI_API_KEY=your_gemini_api_key_here
-    GEMINI_MODEL=gemini-2.5-flash
-    ```
-3.  **Run the Server**:
-    ```bash
-    uv run uvicorn main:app --reload
-    ```
-    The server will start at `http://127.0.0.1:8000`. You can access the Swagger UI documentation at `http://127.0.0.1:8000/docs`.
+1. **Prerequisites**: Install [uv](https://github.com/astral-sh/uv) (Python `>=3.12`).
+2. **Configure Environment**: Copy `.env.example` to `.env` and set your Gemini API key:
+   ```bash
+   cp .env.example .env
+   ```
+   Key environment variables:
+   | Variable | Default | Description |
+   | --- | --- | --- |
+   | `GEMINI_API_KEY` | *(required)* | Google Gemini API key |
+   | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name |
+   | `DEFAULT_TIMEZONE` | `Asia/Kolkata` | Default IANA timezone for normalization |
+   | `MIN_CONFIDENCE_THRESHOLD` | `0.5` | Minimum stage confidence (`0.0`–`1.0`) before requesting clarification |
+   | `MAX_IMAGE_SIZE_MB` | `10` | Maximum allowed upload size for image requests |
+   | `AUTO_OPEN_BROWSER` | `false` | Open Swagger UI automatically on startup when `true` |
+   | `CORS_ORIGINS` | `*` | Comma-separated list of allowed CORS origins |
+   | `LOG_LEVEL` | `INFO` | Application logging level |
 
-## API Usage Examples
+3. **Run the Server**:
+   ```bash
+   uv run uvicorn main:app --reload
+   ```
+   - API base URL: `http://127.0.0.1:8000`
+   - Swagger UI: `http://127.0.0.1:8000/docs`
+   - Health check: `http://127.0.0.1:8000/health`
 
-### 1. Text-based Request
+## API Endpoints & Examples
 
-**Endpoint**: `POST /api/v1/schedule/text`
+### 1. Health Check — `GET /health`
 
-**Sample cURL**:
 ```bash
-curl -X 'POST' \
-  'http://127.0.0.1:8000/api/v1/schedule/text' \
+curl http://127.0.0.1:8000/health
+```
+
+### 2. Text-Based Request — `POST /api/v1/schedule/text`
+
+```bash
+curl -X POST 'http://127.0.0.1:8000/api/v1/schedule/text' \
   -H 'accept: application/json' \
   -H 'Content-Type: application/json' \
   -d '{
-  "text": "Book dentist next Friday at 3pm"
-}'
+    "text": "Book dentist next Friday at 3pm",
+    "timezone": "Asia/Kolkata"
+  }'
 ```
 
-**Expected JSON Response**:
+(`timezone` is optional and defaults to `DEFAULT_TIMEZONE`.)
+
+**Sample Response (`ok`):**
 ```json
 {
   "step1_ocr": {
     "raw_text": "Book dentist next Friday at 3pm",
-    "confidence": 0.99
+    "confidence": 1.0
   },
   "step2_entities": {
     "entities": {
@@ -73,44 +119,47 @@ curl -X 'POST' \
       "tz": "Asia/Kolkata"
     },
     "status": "ok",
-    "message": null
+    "message": null,
+    "missing_fields": null
   }
 }
 ```
 
-### 2. Image-based Request
+### 3. Image-Based Request — `POST /api/v1/schedule/image`
 
-**Endpoint**: `POST /api/v1/schedule/image`
-
-**Sample cURL**:
 ```bash
-curl -X 'POST' \
-  'http://127.0.0.1:8000/api/v1/schedule/image' \
+curl -X POST 'http://127.0.0.1:8000/api/v1/schedule/image' \
   -H 'accept: application/json' \
-  -H 'Content-Type: multipart/form-data' \
-  -F 'file=@sample_note.png;type=image/png'
+  -F 'file=@sample_note.png;type=image/png' \
+  -F 'timezone=Asia/Kolkata'
 ```
 
-### 3. Guardrail Example (Ambiguous Request)
+### 4. Guardrail Example (Ambiguous Request)
 
-**Endpoint**: `POST /api/v1/schedule/text`
-
-**Sample cURL**:
 ```bash
-curl -X 'POST' \
-  'http://127.0.0.1:8000/api/v1/schedule/text' \
+curl -X POST 'http://127.0.0.1:8000/api/v1/schedule/text' \
   -H 'accept: application/json' \
   -H 'Content-Type: application/json' \
   -d '{
-  "text": "Book an appointment next Friday"
-}'
+    "text": "Book an appointment next Friday"
+  }'
 ```
 
-**Expected JSON Response** (Notice the `needs_clarification` status):
+**Sample Response (`needs_clarification`):**
 ```json
 {
-  "step1_ocr": { ... },
-  "step2_entities": { ... },
+  "step1_ocr": {
+    "raw_text": "Book an appointment next Friday",
+    "confidence": 1.0
+  },
+  "step2_entities": {
+    "entities": {
+      "date_phrase": "next Friday",
+      "time_phrase": null,
+      "department": null
+    },
+    "entities_confidence": 0.92
+  },
   "step3_normalization": {
     "normalized": {
       "date": "2026-05-15",
@@ -122,7 +171,18 @@ curl -X 'POST' \
   "final_output": {
     "appointment": null,
     "status": "needs_clarification",
-    "message": "Ambiguous date/time or department"
+    "message": "Ambiguous or missing department and time. Please specify the department and time to schedule the appointment.",
+    "missing_fields": ["department", "time"]
   }
 }
+```
+
+## Development & Testing
+
+```bash
+# Run unit and API integration tests
+uv run pytest -v
+
+# Run linter checks
+uv run ruff check .
 ```
